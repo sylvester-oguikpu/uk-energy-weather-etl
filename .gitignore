@@ -1,0 +1,11 @@
+# Secrets: credentials and keys that must never be committed
+.env
+config/connections.json
+config/airflow.cfg
+pgadmin/pgpass
+
+# Runtime output and local tooling
+logs/
+__pycache__/
+.idea/
+.DS_Store
