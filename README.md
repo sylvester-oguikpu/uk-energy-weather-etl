@@ -54,7 +54,7 @@ Everything runs locally with Docker Compose: Airflow (API server, scheduler, DAG
 Requirements: Docker with Docker Compose v2, and at least 4 GB of memory allocated to Docker (8 GB recommended).
 
 ```bash
-git clone https://github.com/Kennexcorp/uk-energy-weather-etl.git
+git clone https://github.com/sylvester-oguikpu/uk-energy-weather-etl.git
 cd uk-energy-weather-etl
 
 # Local configuration from the committed examples
