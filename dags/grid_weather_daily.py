@@ -1,6 +1,12 @@
 import pendulum
-from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
-from airflow.sdk import dag
+from airflow.providers.common.sql.operators.sql import (
+    SQLColumnCheckOperator,
+    SQLExecuteQueryOperator,
+    SQLTableCheckOperator,
+)
+from airflow.providers.postgres.hooks.postgres import PostgresHook
+from airflow.providers.standard.operators.empty import EmptyOperator
+from airflow.sdk import dag, task, task_group
 from warehouse_assets import CARBON_HALFHOURLY, GRID_WEATHER_DAILY, WEATHER_HOURLY
 
 CONN_ID = "warehouse_postgres"
@@ -16,10 +22,11 @@ CONN_ID = "warehouse_postgres"
     tags=["uk-energy", "mart"],
 )
 def grid_weather_daily():
-    create_table = SQLExecuteQueryOperator(
-        task_id="create_table",
+    create_objects = SQLExecuteQueryOperator(
+        task_id="create_objects",
         conn_id=CONN_ID,
-        sql="""
+        sql=[
+            """
             CREATE TABLE IF NOT EXISTS grid_weather_daily (
                 day                date PRIMARY KEY,
                 avg_temperature_c  real,
@@ -34,11 +41,83 @@ def grid_weather_daily():
                 gas_share_pct      real,
                 built_at           timestamptz NOT NULL DEFAULT now()
             )
-        """,
+            """,
+            # A day is complete when every city it has has all 24 hours and carbon has all 48
+            # half-hours. Defined once here so the branch and the build agree on it.
+            """
+            CREATE OR REPLACE VIEW complete_days AS
+            WITH weather_days AS (
+                SELECT day
+                FROM (
+                    SELECT city, (observed_at AT TIME ZONE 'UTC')::date AS day, count(*) AS hours
+                    FROM weather_hourly
+                    GROUP BY 1, 2
+                ) per_city
+                GROUP BY day
+                HAVING bool_and(hours = 24)
+            ),
+            carbon_days AS (
+                SELECT (period_start AT TIME ZONE 'UTC')::date AS day
+                FROM carbon_halfhourly
+                GROUP BY 1
+                HAVING count(*) = 48
+            )
+            SELECT day FROM weather_days JOIN carbon_days USING (day)
+            """,
+        ],
     )
 
-    # Asset-triggered runs have no data interval, so this rebuilds every day present in both
-    # sources. The tables are small and the upsert makes the rebuild safe to repeat.
+    @task_group
+    def check_sources():
+        """Hard gate: any failure here stops the run before bad values reach the mart."""
+        SQLColumnCheckOperator(
+            task_id="weather_values",
+            conn_id=CONN_ID,
+            table="weather_hourly",
+            column_mapping={
+                "temperature_c": {"null_check": {"equal_to": 0}, "min": {"geq_to": -40}, "max": {"leq_to": 45}},
+                "wind_kmh": {"min": {"geq_to": 0}, "max": {"leq_to": 250}},
+                "cloud_pct": {"min": {"geq_to": 0}, "max": {"leq_to": 100}},
+                "radiation_wm2": {"min": {"geq_to": 0}, "max": {"leq_to": 1400}},
+            },
+        )
+        SQLTableCheckOperator(
+            task_id="weather_table",
+            conn_id=CONN_ID,
+            table="weather_hourly",
+            checks={"no_future_hours": {"check_statement": "MAX(observed_at) <= now()"}},
+        )
+        # Nulls in intensity_actual are allowed: the operator publishes actuals with a lag,
+        # so the newest half-hours can still be null when the nightly load runs.
+        SQLColumnCheckOperator(
+            task_id="carbon_values",
+            conn_id=CONN_ID,
+            table="carbon_halfhourly",
+            column_mapping={
+                "intensity_forecast": {"null_check": {"equal_to": 0}, "min": {"geq_to": 0}, "max": {"leq_to": 1000}},
+                "intensity_actual": {"min": {"geq_to": 0}, "max": {"leq_to": 1000}},
+            },
+        )
+        SQLTableCheckOperator(
+            task_id="carbon_table",
+            conn_id=CONN_ID,
+            table="carbon_halfhourly",
+            checks={
+                "known_index_values": {
+                    "check_statement": "bool_and(intensity_index IN ('very low', 'low', 'moderate', 'high', 'very high'))"
+                },
+                "mix_has_wind": {"check_statement": "bool_and(generation_mix ? 'wind')"},
+            },
+        )
+
+    @task.branch
+    def choose_path() -> str:
+        complete = PostgresHook(postgres_conn_id=CONN_ID).get_first("SELECT count(*) FROM complete_days")[0]
+        print(f"{complete} complete day(s) available")
+        return "build_mart" if complete else "skip_build"
+
+    # Asset-triggered runs have no data interval, so this rebuilds every complete day.
+    # The tables are small and the upsert makes the rebuild safe to repeat.
     build_mart = SQLExecuteQueryOperator(
         task_id="build_mart",
         conn_id=CONN_ID,
@@ -74,6 +153,7 @@ def grid_weather_daily():
                    c.wind_share_pct, c.solar_share_pct, c.gas_share_pct
             FROM weather w
             JOIN carbon c USING (day)
+            JOIN complete_days USING (day)
             ON CONFLICT (day) DO UPDATE SET
                 avg_temperature_c = excluded.avg_temperature_c,
                 avg_wind_kmh      = excluded.avg_wind_kmh,
@@ -89,7 +169,18 @@ def grid_weather_daily():
         """,
     )
 
-    create_table >> build_mart
+    skip_build = EmptyOperator(task_id="skip_build")
+
+    # The default trigger rule (all_success) would skip this whenever either branch is skipped,
+    # which is always. This rule runs it after whichever branch actually ran.
+    @task(trigger_rule="none_failed_min_one_success")
+    def summarise() -> None:
+        days, latest = PostgresHook(postgres_conn_id=CONN_ID).get_first(
+            "SELECT count(*), max(day) FROM grid_weather_daily"
+        )
+        print(f"grid_weather_daily holds {days} day(s), latest {latest}")
+
+    create_objects >> check_sources() >> choose_path() >> [build_mart, skip_build] >> summarise()
 
 
 grid_weather_daily()
