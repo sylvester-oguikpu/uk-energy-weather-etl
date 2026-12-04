@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pendulum
 from airflow.providers.common.sql.operators.sql import (
     SQLColumnCheckOperator,
@@ -6,7 +8,7 @@ from airflow.providers.common.sql.operators.sql import (
 )
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.providers.standard.operators.empty import EmptyOperator
-from airflow.sdk import dag, task, task_group
+from airflow.sdk import DeadlineAlert, DeadlineReference, SyncCallback, dag, task, task_group
 from warehouse_assets import CARBON_HALFHOURLY, GRID_WEATHER_DAILY, WEATHER_HOURLY
 
 CONN_ID = "warehouse_postgres"
@@ -19,6 +21,15 @@ CONN_ID = "warehouse_postgres"
     catchup=False,
     # Each run rebuilds every day; two at once would upsert the same rows and can deadlock.
     max_active_runs=1,
+    # Asset-triggered runs have no logical date, so the deadline counts from when the run was queued.
+    deadline=DeadlineAlert(
+        reference=DeadlineReference.DAGRUN_QUEUED_AT,
+        interval=timedelta(minutes=15),
+        callback=SyncCallback(
+            "deadline_callbacks.log_missed_deadline",
+            kwargs={"message": "mart not rebuilt within 15 minutes of both sources landing"},
+        ),
+    ),
     tags=["uk-energy", "mart"],
 )
 def grid_weather_daily():
