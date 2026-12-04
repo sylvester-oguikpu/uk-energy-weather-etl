@@ -338,5 +338,28 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
+  # Web UI for browsing the Postgres databases: http://localhost:5050
+  pgadmin:
+    image: dpage/pgadmin4:9.19.0
+    environment:
+      # Desktop mode: no pgAdmin login page. Only safe because the port is bound to localhost.
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+      # Still required by the image at startup, even in desktop mode.
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGPASS_FILE: /pgadmin4/pgpass
+      # Re-read servers.json on every start, not only the first, so edits to it take effect.
+      PGADMIN_REPLACE_SERVERS_ON_STARTUP: 'True'
+    volumes:
+      - ${AIRFLOW_PROJ_DIR:-.}/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - ${AIRFLOW_PROJ_DIR:-.}/pgadmin/pgpass:/pgadmin4/pgpass:ro
+    ports:
+      - "127.0.0.1:5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: always
+
 volumes:
   postgres-db-volume:
