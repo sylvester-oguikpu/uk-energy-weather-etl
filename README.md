@@ -141,3 +141,7 @@ docker-compose.yaml          Airflow 3.4 official compose file, plus warehouse s
 - The daily weather figures are unweighted averages across six cities, not a population- or generation-weighted national measure.
 - The newest half-hours can lack an `actual` intensity value at 00:00 UTC, because the operator publishes actuals with a lag. Those values stay null and are excluded from the daily averages.
 - The credentials in the example files (`airflow` / `airflow`) and pgAdmin's no-login mode are for local use only. pgAdmin is bound to localhost for that reason; the Airflow UI on port 8080 is published on all interfaces, as in the official compose file, so run this only on a trusted network or bind it to `127.0.0.1` too.
+
+## License
+
+The code is released under the [MIT License](LICENSE). The weather and carbon intensity data it downloads are not covered by it and remain under their providers' CC BY 4.0 terms (see [Data sources and licences](#data-sources-and-licences)).
