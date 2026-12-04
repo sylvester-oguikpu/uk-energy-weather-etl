@@ -5,6 +5,7 @@ from airflow.providers.common.sql.operators.sql import SQLExecuteQueryOperator
 from airflow.providers.http.hooks.http import HttpHook
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import CronTriggerTimetable, Variable, dag, get_current_context, task
+from warehouse_assets import WEATHER_HOURLY
 
 HOURLY_VARIABLES = ["temperature_2m", "wind_speed_10m", "cloud_cover", "shortwave_radiation"]
 COLUMNS = ["city", "observed_at", "temperature_c", "wind_kmh", "cloud_pct", "radiation_wm2"]
@@ -89,8 +90,14 @@ def weather_ingest():
         )
         return len(rows)
 
+    # The asset event is emitted here, after every city has loaded. Putting the outlet on the
+    # mapped load task would emit one event per city and could trigger consumers mid-load.
+    @task(outlets=[WEATHER_HOURLY])
+    def publish(row_counts: list[int]) -> int:
+        return sum(row_counts)
+
     raw = extract.expand(city=get_cities())
-    load.expand(rows=transform.expand(raw=raw))
+    publish(load.expand(rows=transform.expand(raw=raw)))
     create_table >> raw
 
 

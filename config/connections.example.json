@@ -1,4 +1,14 @@
 {
+  "carbon_intensity": {
+    "conn_type": "http",
+    "description": null,
+    "login": null,
+    "password": null,
+    "host": "api.carbonintensity.org.uk",
+    "port": null,
+    "schema": "https",
+    "extra": null
+  },
   "open_meteo": {
     "conn_type": "http",
     "description": null,
