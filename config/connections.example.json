@@ -1,0 +1,22 @@
+{
+  "open_meteo": {
+    "conn_type": "http",
+    "description": null,
+    "login": null,
+    "password": null,
+    "host": "api.open-meteo.com",
+    "port": null,
+    "schema": "https",
+    "extra": null
+  },
+  "warehouse_postgres": {
+    "conn_type": "postgres",
+    "description": null,
+    "login": "airflow",
+    "password": "airflow",
+    "host": "postgres",
+    "port": 5432,
+    "schema": "warehouse",
+    "extra": null
+  }
+}

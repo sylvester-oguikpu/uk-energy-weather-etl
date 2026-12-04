@@ -98,6 +98,7 @@ services:
       POSTGRES_DB: airflow
     volumes:
       - postgres-db-volume:/var/lib/postgresql/data
+      - ${AIRFLOW_PROJ_DIR:-.}/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "airflow"]
       interval: 10s
@@ -261,6 +262,10 @@ services:
         echo
         echo "Airflow version:"
         /entrypoint airflow version
+        echo
+        echo "Seeding connections and variables (existing entries are kept, so UI edits survive restarts):"
+        /entrypoint airflow connections import /opt/airflow/config/connections.json
+        /entrypoint airflow variables import -a skip /opt/airflow/config/variables.json
         echo
         echo "Files in shared volumes:"
         echo

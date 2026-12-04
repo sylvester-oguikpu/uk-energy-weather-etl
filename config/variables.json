@@ -1,0 +1,37 @@
+{
+    "weather_cities": {
+        "description": "GB cities for weather ingest",
+        "value": [
+            {
+                "latitude": 51.5072,
+                "longitude": -0.1276,
+                "name": "London"
+            },
+            {
+                "latitude": 52.4862,
+                "longitude": -1.8904,
+                "name": "Birmingham"
+            },
+            {
+                "latitude": 53.4808,
+                "longitude": -2.2426,
+                "name": "Manchester"
+            },
+            {
+                "latitude": 54.9783,
+                "longitude": -1.6178,
+                "name": "Newcastle"
+            },
+            {
+                "latitude": 55.8642,
+                "longitude": -4.2518,
+                "name": "Glasgow"
+            },
+            {
+                "latitude": 51.4816,
+                "longitude": -3.1791,
+                "name": "Cardiff"
+            }
+        ]
+    }
+}
